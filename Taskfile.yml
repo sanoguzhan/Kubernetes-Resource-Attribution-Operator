@@ -1,0 +1,105 @@
+# Local development environment: a kind cluster running Krato with the bundled
+# kube-prometheus-stack (Prometheus + Grafana). Run `task` to list the tasks.
+#
+# Every task reaches the cluster through its own kubeconfig in bin/, so it never
+# touches your current kubectl context. To use kubectl on the dev cluster yourself:
+#   export KUBECONFIG=$(pwd)/bin/krato-dev.kubeconfig
+version: "3"
+
+vars:
+  CLUSTER: krato-dev
+  NAMESPACE: krato-system
+  RELEASE: krato
+  IMAGE_REPO: krato
+  IMAGE_TAG: dev
+  CHART: charts/krato
+  KUBECONFIG: "{{.ROOT_DIR}}/bin/{{.CLUSTER}}.kubeconfig"
+
+env:
+  KUBECONFIG: "{{.KUBECONFIG}}"
+
+tasks:
+  default:
+    cmds:
+      - task --list
+    silent: true
+
+  dev:up:
+    desc: Create the kind cluster and install Krato, Prometheus, Grafana and a demo workload
+    cmds:
+      - task: dev:cluster
+      - task: dev:image
+      - task: dev:install
+      - task: dev:demo
+
+  dev:cluster:
+    desc: Create the kind cluster if it does not exist and write its kubeconfig to bin/
+    cmds:
+      - mkdir -p "{{.ROOT_DIR}}/bin"
+      - kind get clusters | grep -qx {{.CLUSTER}} || kind create cluster --name {{.CLUSTER}} --kubeconfig "{{.KUBECONFIG}}"
+      - kind get kubeconfig --name {{.CLUSTER}} > "{{.KUBECONFIG}}"
+
+  dev:image:
+    desc: Build the manager image and load it into the kind cluster
+    cmds:
+      - make docker-build IMG={{.IMAGE_REPO}}:{{.IMAGE_TAG}}
+      - kind load docker-image {{.IMAGE_REPO}}:{{.IMAGE_TAG}} --name {{.CLUSTER}}
+
+  dev:deps:
+    # The subchart archive is gitignored, so it is missing on a fresh clone.
+    internal: true
+    status:
+      - ls {{.CHART}}/charts/kube-prometheus-stack-*.tgz
+    cmds:
+      - helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+      - helm dependency build {{.CHART}}
+
+  dev:install:
+    desc: Install or upgrade the Helm release with Prometheus and Grafana enabled
+    deps: [dev:deps]
+    cmds:
+      - >-
+        helm upgrade --install {{.RELEASE}} {{.CHART}}
+        --namespace {{.NAMESPACE}} --create-namespace
+        --set manager.image.repository={{.IMAGE_REPO}}
+        --set manager.image.tag={{.IMAGE_TAG}}
+        --set kube-prometheus-stack.enabled=true
+        --set metrics.enable=true
+        --set prometheus.enable=true
+        --wait --timeout 10m
+
+  dev:demo:
+    desc: Deploy a demo workload and two ResourceAttributions (requests vs. Prometheus usage)
+    cmds:
+      - kubectl apply -f hack/dev/demo.yaml
+
+  dev:reload:
+    desc: Rebuild the manager image and restart it in the cluster
+    cmds:
+      - task: dev:image
+      # Scale back up in case dev:run scaled it down.
+      - kubectl -n {{.NAMESPACE}} scale deploy -l control-plane=controller-manager --replicas=1
+      - kubectl -n {{.NAMESPACE}} rollout restart deploy -l control-plane=controller-manager
+      - kubectl -n {{.NAMESPACE}} rollout status deploy -l control-plane=controller-manager --timeout 2m
+
+  dev:run:
+    desc: Run the operator from your machine instead of the cluster (metrics on http://localhost:8080/metrics)
+    cmds:
+      - kubectl -n {{.NAMESPACE}} scale deploy -l control-plane=controller-manager --replicas=0
+      - go run ./cmd/main.go --metrics-bind-address=:8080 --metrics-secure=false
+
+  dev:grafana:
+    desc: Open Grafana on http://localhost:3000 and print the admin password
+    cmds:
+      - echo "Grafana login - user admin, password $(kubectl -n {{.NAMESPACE}} get secret {{.RELEASE}}-grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
+      - kubectl -n {{.NAMESPACE}} port-forward svc/{{.RELEASE}}-grafana 3000:80
+
+  dev:prometheus:
+    desc: Open Prometheus on http://localhost:9090
+    cmds:
+      - kubectl -n {{.NAMESPACE}} port-forward svc/prometheus-operated 9090:9090
+
+  dev:down:
+    desc: Delete the kind cluster
+    cmds:
+      - kind delete cluster --name {{.CLUSTER}} --kubeconfig "{{.KUBECONFIG}}"

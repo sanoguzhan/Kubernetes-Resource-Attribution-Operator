@@ -1,0 +1,18 @@
+{{- if or .Values.grafanaDashboard.enable (index .Values "kube-prometheus-stack" "enabled") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/name: {{ include "kubernetes-resource-attribution-operator.name" . }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    # Grafana's dashboard sidecar loads ConfigMaps with this label
+    # (enabled in the bundled kube-prometheus-stack).
+    grafana_dashboard: "1"
+  name: {{ include "kubernetes-resource-attribution-operator.resourceName" (dict "suffix" "grafana-dashboard" "context" $) }}
+  namespace: {{ .Release.Namespace }}
+data:
+  krato-attribution.json: |-
+{{ .Files.Get "dashboards/krato-attribution.json" | indent 4 }}
+{{- end }}

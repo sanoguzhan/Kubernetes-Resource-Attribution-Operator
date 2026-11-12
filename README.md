@@ -124,6 +124,24 @@ Served on the manager's `/metrics` endpoint, labelled by `namespace` and `attrib
 
 With the `request` backend the values are requested resources; with `metrics-server` and `prometheus` they are actual usage. A series disappears when its ResourceAttribution is deleted or its collection fails.
 
+### Grafana Dashboard
+
+The chart ships a dashboard, **Krato / Resource Attribution**, with totals, CPU/memory/pods over time per attribution, and a table of average and peak usage for the selected time range. It is a ConfigMap labelled `grafana_dashboard: "1"`, which Grafana's dashboard sidecar picks up.
+
+To install the operator together with Prometheus (30 days of persistent history) and Grafana:
+
+```bash
+helm upgrade --install krato charts/krato -n krato-system --create-namespace \
+  --set kube-prometheus-stack.enabled=true \
+  --set metrics.enable=true \
+  --set prometheus.enable=true
+
+kubectl -n krato-system get secret krato-grafana -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl -n krato-system port-forward svc/krato-grafana 3000:80
+```
+
+Then open http://localhost:3000 and log in as `admin`. For a Grafana of your own, set `grafanaDashboard.enable=true` if it runs the dashboard sidecar, or import [`charts/krato/dashboards/krato-attribution.json`](charts/krato/dashboards/krato-attribution.json).
+
 ---
 
 ## Configuration Flags
@@ -179,6 +197,20 @@ kubectl apply -f config/samples/attribution_v1alpha1_resourceattribution.yaml
 kubectl get resourceattribution payments-team -w
 ```
 
+### Full Dev Environment (Prometheus + Grafana)
+
+The [Taskfile](Taskfile.yml) runs Krato with Prometheus, Grafana and a demo workload in a local kind cluster. It needs Docker, [kind](https://kind.sigs.k8s.io/), Helm and [Task](https://taskfile.dev/).
+
+```bash
+task dev:up        # kind cluster + Krato + Prometheus + Grafana + demo workload
+task dev:grafana   # Grafana on http://localhost:3000, prints the admin password
+task dev:reload    # rebuild and restart the operator after a code change
+task dev:run       # or run the operator from your machine (metrics on :8080)
+task dev:down      # delete the cluster
+```
+
+The tasks use their own kubeconfig, `bin/krato-dev.kubeconfig`, and never your current kubectl context. Run `task` to list all tasks.
+
 ### Build and Deploy
 
 ```bash
@@ -215,11 +247,15 @@ make test-e2e
 
 | Feature | Status |
 |---|---|
-| CPU + memory aggregation via pod requests | MVP |
-| Label-based ownership | MVP |
-| Workload grouping (Deployment / StatefulSet / Job) | In progress |
-| Kubernetes metrics-server backend | In progress |
-| Prometheus backend | Planned |
+| CPU + memory aggregation via pod requests | Done |
+| Label-based ownership | Done |
+| Kubernetes metrics-server backend | Done |
+| Prometheus backend | Done |
+| Background collector with batched backend queries | Done |
+| Prometheus metrics export (`krato_attribution_*`) | Done |
+| Grafana dashboard | Done |
+| Persistent history (bundled kube-prometheus-stack, optional) | Done |
+| Workload grouping (Deployment / StatefulSet / Job) | Planned |
 | AWS EC2 cost estimation | Planned |
 | Budget policies per attribution | Planned |
 | Storage (PVC) attribution | Planned |

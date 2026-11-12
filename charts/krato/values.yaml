@@ -170,6 +170,13 @@ certManager:
 prometheus:
   enable: false
 
+## Grafana dashboard for the krato_attribution_* metrics, shipped as a ConfigMap that
+## Grafana's dashboard sidecar loads. It is always installed when kube-prometheus-stack
+## is enabled; set enable to true to install it for a Grafana of your own.
+##
+grafanaDashboard:
+  enable: false
+
 ## Bundled kube-prometheus-stack subchart (Prometheus, Grafana, Alertmanager, ...).
 ## Off by default; enable it only if the cluster has no Prometheus of its own.
 ## To have it scrape Krato, also set metrics.enable and prometheus.enable to true.

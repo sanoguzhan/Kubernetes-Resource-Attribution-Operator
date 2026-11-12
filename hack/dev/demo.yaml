@@ -1,0 +1,48 @@
+# Demo workload for `task dev:demo`: three nginx pods and two ResourceAttributions
+# that select them, one reporting requested resources and one reporting actual
+# usage from the bundled Prometheus.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo
+  namespace: default
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: demo
+  template:
+    metadata:
+      labels:
+        app: demo
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: attribution.krato.io/v1alpha1
+kind: ResourceAttribution
+metadata:
+  name: demo-requests
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: demo
+---
+apiVersion: attribution.krato.io/v1alpha1
+kind: ResourceAttribution
+metadata:
+  name: demo-usage
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app: demo
+  metricsBackend: prometheus
+  # Service the Prometheus operator creates for the bundled Prometheus.
+  metricsEndpoint: http://prometheus-operated.krato-system.svc:9090
